@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Miau Runner - Ultimate Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #0f172a; font-family: 'Segoe UI', sans-serif; touch-action: manipulation; }
+        #game-container { position: relative; width: 100vw; height: 100vh; background: linear-gradient(to bottom, #1e293b 0%, #334155 100%); display: flex; justify-content: center; align-items: center; transition: background 1s ease; }
+        canvas { display: block; background-color: transparent; border: 4px solid rgba(255,255,255,0.1); border-radius: 12px; box-shadow: 0 0 40px rgba(0,0,0,0.6); }
+        
+        .hud-left { position: absolute; top: 20px; left: 20px; background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(10px); padding: 12px 20px; border-radius: 15px; border: 1px solid rgba(255, 255, 255, 0.2); color: white; z-index: 50; }
+        .hud-bottom-left { position: absolute; bottom: 80px; left: 20px; background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(10px); padding: 10px 20px; border-radius: 15px; border: 1px solid rgba(255, 255, 255, 0.2); z-index: 50; display: flex; gap: 8px; }
+        
+        .heart { font-size: 24px; transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); display: inline-block; }
+        .heart.empty { filter: grayscale(1) opacity(0.3); transform: scale(0.8); }
+        .heart.pop { transform: scale(1.4); }
+
+        .power-bar-bg { height: 6px; background: rgba(255, 255, 255, 0.1); border-radius: 3px; width: 60px; overflow: hidden; }
+        .bar-fill { height: 100%; width: 0%; transition: width 0.1s linear; }
+
+        #message-overlay { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(12px); display: flex; justify-content: center; align-items: center; z-index: 100; }
+        .card { background: #f8fafc; padding: 1.5rem 2.5rem; border-radius: 30px; text-align: center; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.8); width: 450px; border: 4px solid #3b82f6; }
+        .logo-text { font-size: 3rem; font-weight: 900; background: linear-gradient(45deg, #3b82f6, #60a5fa); -webkit-background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(0 3px 4px rgba(0,0,0,0.2)); animation: bounce 2s infinite ease-in-out; }
+        
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+        
+        .btn-main { background: #3b82f6; color: white; padding: 12px 50px; border-radius: 20px; font-weight: 900; font-size: 1.5rem; transition: all 0.2s; box-shadow: 0 6px 0 #1d4ed8; cursor: pointer; border: none; margin: 10px 0; }
+        .btn-main:hover { background: #60a5fa; transform: translateY(-2px); }
+        .btn-main:active { transform: translateY(4px); box-shadow: 0 2px 0 #1d4ed8; }
+
+        .guide-box { margin-top: 1rem; text-align: left; background: #f1f5f9; padding: 1rem; border-radius: 20px; border: 2px solid #e2e8f0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .guide-item { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase; }
+        .dot { width: 12px; height: 8px; border-radius: 50%; }
+
+        .shake { animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake { 10%, 90% { transform: translate3d(-3px, 0, 0); } 20%, 80% { transform: translate3d(5px, 0, 0); } 30%, 50%, 70% { transform: translate3d(-10px, 0, 0); } 40%, 60% { transform: translate3d(10px, 0, 0); } }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div class="hud-left">
+            <div class="text-xl font-black">PUNTOS: <span id="current-score" class="text-blue-400">0</span></div>
+            <div id="combo-ui" class="text-yellow-400 font-black hidden">x1 COMBO</div>
+            <div id="powerups-hud" class="flex gap-3 mt-2">
+                <div id="ui-gold" class="hidden"><div class="power-bar-bg"><div id="bar-gold" class="bar-fill bg-yellow-400"></div></div></div>
+                <div id="ui-silver" class="hidden"><div class="power-bar-bg"><div id="bar-silver" class="bar-fill bg-slate-300"></div></div></div>
+                <div id="ui-magnet" class="hidden"><div class="power-bar-bg"><div id="bar-magnet" class="bar-fill bg-pink-400"></div></div></div>
+                <div id="ui-slow" class="hidden"><div class="power-bar-bg"><div id="bar-slow" class="bar-fill bg-green-400"></div></div></div>
+            </div>
+        </div>
+
+        <div class="hud-bottom-left" id="lives-hud">
+            <span class="heart" id="h1">❤️</span>
+            <span class="heart" id="h2">❤️</span>
+            <span class="heart" id="h3">❤️</span>
+        </div>
+
+        <canvas id="gameCanvas"></canvas>
+        
+        <div id="message-overlay">
+            <div class="card">
+                <h1 class="logo-text italic">Miau Runner</h1>
+                
+                <div id="score-display" class="hidden my-4 bg-blue-50 py-3 rounded-2xl border-2 border-blue-100">
+                    <p class="text-[10px] text-slate-500 font-black uppercase tracking-widest">Puntuación Final</p>
+                    <p id="last-score" class="text-4xl font-black text-blue-600">0</p>
+                </div>
+
+                <div class="guide-box">
+                    <div class="guide-item"><div class="dot bg-yellow-400"></div> Súper Salto</div>
+                    <div class="guide-item"><div class="dot bg-slate-300"></div> Escudo Inmune</div>
+                    <div class="guide-item"><div class="dot bg-pink-400"></div> Imán Peces</div>
+                    <div class="guide-item"><div class="dot bg-green-400"></div> Tiempo Lento</div>
+                    <div class="guide-item"><div class="dot bg-blue-700"></div> +1 Corazón</div>
+                    <div class="guide-item"><div class="dot bg-red-500"></div> +5 Puntos</div>
+                </div>
+
+                <button class="btn-main" id="start-btn">INICIAR</button>
+                <p class="text-[10px] text-slate-400 mt-4 font-semibold uppercase">Enter / Espacio para jugar</p>
+            </div>
+        </div>
+
+        <div id="pause-overlay" class="hidden absolute inset-0 bg-black/40 backdrop-blur-sm flex justify-center items-center z-[110]">
+            <div class="bg-white p-8 rounded-3xl text-center border-4 border-blue-400 shadow-2xl">
+                <h2 class="text-3xl font-black text-blue-600 mb-4 tracking-tighter">JUEGO EN PAUSA</h2>
+                <p class="text-slate-500 font-bold mb-6">Presiona <span class="bg-slate-100 px-2 py-1 rounded">ESC</span> para continuar</p>
+                <button class="btn-main text-lg px-8 py-2" id="resume-btn">REANUDAR</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const container = document.getElementById('game-container');
+        const scoreEl = document.getElementById('current-score');
+        const comboEl = document.getElementById('combo-ui');
+        const overlay = document.getElementById('message-overlay');
+        const startBtn = document.getElementById('start-btn');
+        const lastScoreEl = document.getElementById('last-score');
+        const scoreDisplay = document.getElementById('score-display');
+        const pauseOverlay = document.getElementById('pause-overlay');
+        const resumeBtn = document.getElementById('resume-btn');
+        const hearts = [document.getElementById('h1'), document.getElementById('h2'), document.getElementById('h3')];
+        
+        canvas.width = 850; canvas.height = 450;
+
+        const uiMap = { gold: document.getElementById('ui-gold'), silver: document.getElementById('ui-silver'), magnet: document.getElementById('ui-magnet'), slow: document.getElementById('ui-slow') };
+        const barMap = { gold: document.getElementById('bar-gold'), silver: document.getElementById('bar-silver'), magnet: document.getElementById('bar-magnet'), slow: document.getElementById('bar-slow') };
+
+        let gameActive = false, isPaused = false;
+        let score = 0, combo = 0, lives = 3, gameSpeed = 2.5, frame = 0;
+        let lastTime = 0;
+        let hitInvulnerability = false, hitTimer = 0;
+        let timers = { gold: 0, silver: 0, magnet: 0, slow: 0 };
+        const DURATION = 350;
+
+        let clouds = [], buildings = [], backBuildings = [], obstacles = [], items = [], particles = [], speedLines = [];
+
+        const THEMES = {
+            sunrise: {
+                bg: 'linear-gradient(to bottom, #ff5f6d 0%, #ffc371 100%)',
+                building: '#4b3832', window: '#fff9db', floor: '#2d3436',
+                obs: '#d63031', name: 'AMANECER'
+            },
+            midday: {
+                bg: 'linear-gradient(to bottom, #2980b9 0%, #6dd5fa 50%, #ffffff 100%)',
+                building: '#2c3e50', window: '#ecf0f1', floor: '#1e272e',
+                obs: '#e67e22', name: 'MEDIO DÍA'
+            },
+            sunset: {
+                bg: 'linear-gradient(to bottom, #e96443 0%, #904e95 100%)',
+                building: '#2d3436', window: '#fdcb6e', floor: '#1a1a1b',
+                obs: '#d35400', name: 'ATARDECER'
+            },
+            night: {
+                bg: 'linear-gradient(to bottom, #0f2027 0%, #203a43 50%, #2c5364 100%)',
+                building: '#000000', window: '#f1c40f', floor: '#000000',
+                obs: '#341f97', name: 'NOCHE'
+            }
+        };
+        let currentTheme = THEMES.sunrise;
+
+        class Particle {
+            constructor(x, y, color, type = 'star') {
+                this.x = x; this.y = y; this.color = color; this.type = type;
+                this.size = Math.random() * 4 + 2;
+                this.speedX = (Math.random() - 0.5) * 6;
+                this.speedY = (Math.random() - 0.5) * 6;
+                this.life = 1.0; this.decay = Math.random() * 0.03 + 0.02;
+            }
+            draw() {
+                ctx.save(); ctx.globalAlpha = this.life; ctx.fillStyle = this.color;
+                if(this.type === 'star') { ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI*2); ctx.fill(); }
+                else { ctx.fillRect(this.x, this.y, this.size, this.size); }
+                ctx.restore();
+            }
+            update() { this.x += this.speedX; this.y += this.speedY; this.life -= this.decay; this.speedY += (this.type === 'dust' ? -0.05 : 0.08); }
+        }
+
+        const player = {
+            x: 60, y: 0, w: 55, h: 45, vy: 0, g: 0.8, jumpStr: -16.5, isJumping: false, jumpCount: 0, anim: 0, legAnim: 0,
+            jump() { 
+                if(this.jumpCount < 2) { 
+                    this.vy = timers.gold > 0 ? this.jumpStr * 1.5 : this.jumpStr;
+                    this.isJumping = true;
+                    this.jumpCount++;
+                    const color = this.jumpCount === 2 ? 'rgba(59, 130, 246, 0.8)' : 'rgba(255,255,255,0.6)';
+                    createParticles(this.x + this.w/2, this.y + this.h, color, 12, 'dust');
+                } 
+            },
+            update() {
+                this.vy += this.g * (timers.slow > 0 ? 0.4 : 1);
+                this.y += this.vy * (timers.slow > 0 ? 0.6 : 1);
+                this.anim += 0.2; this.legAnim += timers.slow > 0 ? 0.15 : 0.35;
+                const floor = canvas.height - this.h - 40;
+                if(this.y > floor) { 
+                    if(this.isJumping) { 
+                        createParticles(this.x + this.w/2, floor + this.h, 'rgba(255,255,255,0.4)', 6, 'dust'); 
+                        combo = 0; if(comboEl) comboEl.classList.add('hidden'); 
+                    }
+                    this.y = floor; this.vy = 0; this.isJumping = false; this.jumpCount = 0;
+                }
+                if(timers.magnet > 0) {
+                    for(let i=0; i<items.length; i++) {
+                        const f = items[i]; const dx = (this.x + this.w/2) - f.x; const dy = (this.y + this.h/2) - f.y;
+                        if(Math.sqrt(dx*dx + dy*dy) < 280) { f.x += dx * 0.12; f.y += dy * 0.12; }
+                    }
+                }
+            },
+            draw() {
+                if (hitInvulnerability && timers.silver <= 0 && Math.floor(frame / 5) % 2 === 0) return;
+                if(gameActive && frame % 2 === 0 && !isPaused) {
+                    let trailColor = 'rgba(255,255,255,0.2)';
+                    if(timers.gold > 0) trailColor = 'rgba(251, 191, 36, 0.3)';
+                    if(timers.silver > 0) trailColor = 'rgba(148, 163, 184, 0.3)';
+                    createParticles(this.x, this.y + this.h/2, trailColor, 1, 'star');
+                }
+                ctx.save();
+                const bounce = this.isJumping ? 0 : Math.sin(this.anim) * 4;
+                ctx.translate(this.x, this.y + bounce);
+                if (timers.silver > 0) { 
+                    ctx.beginPath(); ctx.arc(this.w/2, this.h/2, 50, 0, Math.PI*2); 
+                    const grad = ctx.createRadialGradient(this.w/2, this.h/2, 35, this.w/2, this.h/2, 50); 
+                    grad.addColorStop(0, 'rgba(226, 232, 240, 0)'); grad.addColorStop(1, 'rgba(103, 232, 249, 0.6)'); 
+                    ctx.fillStyle = grad; ctx.fill(); 
+                }
+                if (timers.gold > 0) { ctx.shadowBlur = 20; ctx.shadowColor = "#fbbf24"; }
+                ctx.fillStyle = timers.silver > 0 ? '#64748b' : (timers.gold > 0 ? '#f59e0b' : '#e67e22');
+                if(!this.isJumping) { const m = Math.sin(this.legAnim) * 12; ctx.fillRect(8 + m, 40, 12, 10); ctx.fillRect(35 - m, 40, 12, 10); }
+                else { ctx.fillRect(10, 42, 12, 10); ctx.fillRect(33, 42, 12, 10); }
+                ctx.strokeStyle = timers.silver > 0 ? '#94a3b8' : (timers.gold > 0 ? '#fbbf24' : '#f97316'); 
+                ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(5, 30); 
+                ctx.quadraticCurveTo(-18, 10 + Math.sin(this.anim)*12, -12, -8 + Math.sin(this.anim)*12); ctx.stroke();
+                ctx.fillStyle = timers.silver > 0 ? '#94a3b8' : (timers.gold > 0 ? '#fbbf24' : '#fb923c'); 
+                ctx.beginPath(); ctx.roundRect(0, 0, this.w, this.h, 18); ctx.fill();
+                ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(2, -15); ctx.lineTo(22, 5); ctx.fill(); 
+                ctx.moveTo(this.w-10, 0); ctx.lineTo(this.w-2, -15); ctx.lineTo(this.w-22, 5); ctx.fill();
+                ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(this.w-12, 28, 9, 7, 0, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(this.w-16, 18, 3.5, 0, Math.PI*2); ctx.arc(this.w-4, 18, 3.5, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(this.w-17, 16.5, 1.2, 0, Math.PI*2); ctx.arc(this.w-5, 16.5, 1.2, 0, Math.PI*2); ctx.fill(); 
+                ctx.fillStyle = '#fda4af'; ctx.beginPath(); ctx.arc(this.w-9, 26, 2.5, 0, Math.PI*2); ctx.fill();
+                ctx.restore();
+            }
+        };
+
+        function updateLivesUI() {
+            hearts.forEach((h, i) => {
+                if (i < lives) { h.innerText = "❤️"; h.classList.remove('empty'); }
+                else { h.innerText = "🖤"; h.classList.add('empty'); }
+                h.classList.add('pop'); setTimeout(() => h.classList.remove('pop'), 300);
+            });
+        }
+
+        function initWorld() {
+            clouds = []; buildings = []; backBuildings = [];
+            for(let i=0; i<6; i++) clouds.push({ x: Math.random()*canvas.width, y: Math.random()*120 + 20, w: Math.random()*80 + 50, s: Math.random()*0.4 + 0.1 });
+            let backX = 0;
+            while(backX < canvas.width + 500) { const w = Math.random()*100 + 100; backBuildings.push({ x: backX, w: w, h: Math.random()*150 + 50, s: 0.15 }); backX += w + 20; }
+            let curX = 0;
+            while(curX < canvas.width + 500) { const w = Math.random()*80 + 70; buildings.push({ x: curX, w: w, h: Math.random()*200 + 100, win: Math.floor(Math.random()*12+6), s: 0.35 }); curX += w + 15; }
+        }
+
+        function togglePause() {
+            if(!gameActive) return;
+            isPaused = !isPaused;
+            if(isPaused) pauseOverlay.classList.remove('hidden');
+            else { pauseOverlay.classList.add('hidden'); requestAnimationFrame(update); }
+        }
+
+        function update() {
+            if(!gameActive || isPaused) return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            frame++;
+            if(score < 150) currentTheme = THEMES.sunrise;
+            else if(score < 350) currentTheme = THEMES.midday;
+            else if(score < 600) currentTheme = THEMES.sunset;
+            else currentTheme = THEMES.night;
+            container.style.background = currentTheme.bg;
+            for(let i=speedLines.length-1; i>=0; i--) { const l = speedLines[i]; l.x -= l.s; ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(l.x, l.y); ctx.lineTo(l.x+l.w, l.y); ctx.stroke(); if(l.x < -100) speedLines.splice(i, 1); }
+            if(gameSpeed > 7 && Math.random() > 0.85) speedLines.push({ x: canvas.width, y: Math.random()*canvas.height, w: 50, s: gameSpeed*2.2 });
+            Object.keys(timers).forEach(k => { if(timers[k] > 0) { timers[k]--; barMap[k].style.width = (timers[k]/DURATION*100)+'%'; if(timers[k] <= 0) uiMap[k].classList.add('hidden'); } });
+            if(hitInvulnerability) { hitTimer--; if(hitTimer <= 0) hitInvulnerability = false; }
+            clouds.forEach(c => { c.x -= c.s * (timers.slow > 0 ? 0.5 : 1); if(c.x < -150) c.x = canvas.width + 150; ctx.fillStyle = score > 600 ? 'rgba(255,255,255,0.8)' : 'rgba(255,255,255,0.4)'; if(score > 600) { ctx.beginPath(); ctx.arc(c.x, c.y, 2, 0, Math.PI*2); ctx.fill(); } else { ctx.beginPath(); ctx.arc(c.x, c.y, c.w*0.4, 0, Math.PI*2); ctx.arc(c.x+c.w*0.3, c.y-c.w*0.2, c.w*0.3, 0, Math.PI*2); ctx.arc(c.x+c.w*0.6, c.y, c.w*0.35, 0, Math.PI*2); ctx.fill(); } });
+            backBuildings.forEach(b => { b.x -= gameSpeed * b.s * (timers.slow > 0 ? 0.5 : 1); if(b.x < -b.w) b.x = canvas.width + 100; ctx.fillStyle = currentTheme.building + '88'; ctx.fillRect(b.x, canvas.height - b.h - 40, b.w, b.h); });
+            buildings.forEach(b => { b.x -= gameSpeed * b.s * (timers.slow > 0 ? 0.5 : 1); if(b.x < -b.w) b.x = canvas.width + 50; ctx.fillStyle = currentTheme.building; ctx.beginPath(); ctx.roundRect(b.x, canvas.height - b.h - 40, b.w, b.h, [10, 10, 0, 0]); ctx.fill(); ctx.fillStyle = currentTheme.window; for(let i=0; i<b.win; i++){ const wx = b.x + 12 + (i%2)*(b.w-35), wy = (canvas.height - b.h - 25) + Math.floor(i/2) * 35; if(wy < canvas.height-55) ctx.fillRect(wx, wy, 10, 10); } });
+            ctx.fillStyle = currentTheme.floor; ctx.fillRect(0, canvas.height - 40, canvas.width, 40);
+            ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillRect(0, canvas.height - 40, canvas.width, 4);
+            ctx.fillStyle = '#f1c40f'; const laneWidth = 40, spacing = 60; const offset = (frame * gameSpeed) % (laneWidth + spacing);
+            for(let i = -1; i < canvas.width / (laneWidth + spacing) + 1; i++) { ctx.fillRect(i * (laneWidth + spacing) - offset, canvas.height - 22, laneWidth, 4); }
+            player.update(); player.draw();
+            if(frame % Math.max(120, 200 - Math.floor(score/2)) === 0) { const h = 35 + Math.random()*45; obstacles.push({ x: canvas.width + 50, y: canvas.height - h - 40, w: 30 + Math.random()*20, h: h, passed: false }); }
+            for(let i=obstacles.length-1; i>=0; i--) {
+                const o = obstacles[i]; o.x -= gameSpeed * (timers.slow > 0 ? 0.5 : 1); ctx.fillStyle = currentTheme.obs; ctx.beginPath(); ctx.roundRect(o.x, o.y, o.w, o.h, 12); ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2; ctx.stroke();
+                if(player.x+10 < o.x+o.w && player.x+player.w-10 > o.x && player.y+10 < o.y+o.h && player.y+player.h-8 > o.y) {
+                    if(timers.silver <= 0 && !hitInvulnerability) { container.classList.add('shake'); setTimeout(() => container.classList.remove('shake'), 400); lives--; updateLivesUI(); hitInvulnerability = true; hitTimer = 90; if(lives <= 0) { gameActive = false; lastScoreEl.innerText = score; scoreDisplay.classList.remove('hidden'); overlay.classList.remove('hidden'); return; } }
+                }
+                if(o.x+o.w < player.x && !o.passed) { o.passed = true; score++; if(player.isJumping) { combo++; comboEl.innerText = `x${combo} COMBO`; comboEl.classList.remove('hidden'); score += combo; } gameSpeed += 0.04; scoreEl.innerText = score; }
+                if(o.x < -200) obstacles.splice(i, 1);
+            }
+            if(frame % 160 === 0) {
+                const r = Math.random(); let type = 'normal';
+                if(r < 0.30) type = 'heart'; else if(r < 0.40) type = 'gold'; else if(r < 0.50) type = 'silver'; else if(r < 0.60) type = 'magnet'; else if(r < 0.70) type = 'slow';
+                items.push({ x: canvas.width + 50, y: canvas.height - 150 - Math.random()*180, type, w: 40, h: 40 });
+            }
+            for(let i=items.length-1; i>=0; i--) {
+                const f = items[i]; f.x -= gameSpeed * (timers.slow > 0 ? 0.5 : 1);
+                const emojiMap = { normal: '🐟', gold: '🌟', silver: '🛡️', magnet: '🧲', slow: '❄️', heart: '❤️' };
+                ctx.font = '30px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(emojiMap[f.type], f.x + 20, f.y + 20);
+                if(player.x < f.x + f.w && player.x + player.w > f.x && player.y < f.y + f.h && player.y + player.h > f.y) {
+                    const colors = { normal: '#FF0000', gold: '#fbbf24', silver: '#cbd5e1', magnet: '#FF00FF', slow: '#4ade80', heart: '#ff0000' };
+                    items.splice(i, 1); createParticles(f.x+20, f.y+20, colors[f.type], 15, 'star');
+                    if(f.type === 'heart') { if(lives < 3) { lives++; updateLivesUI(); } else { score += 10; scoreEl.innerText = score; } }
+                    else if(f.type !== 'normal') { timers[f.type] = DURATION; uiMap[f.type].classList.remove('hidden'); }
+                    else { score += 5; scoreEl.innerText = score; }
+                } else if(f.x < -100) items.splice(i, 1);
+            }
+            for(let i=particles.length-1; i>=0; i--) { const p = particles[i]; p.update(); p.draw(); if(p.life <= 0) particles.splice(i, 1); }
+            requestAnimationFrame(update);
+        }
+
+        function createParticles(x, y, color, count, type) { for(let i=0; i<count; i++) particles.push(new Particle(x, y, color, type)); }
+
+        function start() {
+            if(gameActive) return;
+            score = 0; combo = 0; lives = 3; gameSpeed = 2.5; frame = 0; isPaused = false;
+            lastTime = performance.now();
+            obstacles = []; items = []; particles = []; speedLines = [];
+            Object.keys(timers).forEach(k => { timers[k] = 0; uiMap[k].classList.add('hidden'); });
+            updateLivesUI(); gameActive = true; overlay.classList.add('hidden'); pauseOverlay.classList.add('hidden');
+            scoreDisplay.classList.add('hidden'); scoreEl.innerText = "0"; if(comboEl) comboEl.classList.add('hidden'); initWorld(); 
+            update(performance.now());
+        }
+
+        startBtn.addEventListener('click', start);
+        resumeBtn.addEventListener('click', togglePause);
+        window.addEventListener('keydown', (e) => { 
+            if(e.code === 'Escape') { togglePause(); e.preventDefault(); }
+            else if((e.code === 'Enter' || e.code === 'Space') && !gameActive) { start(); e.preventDefault(); }
+            else if((e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'Enter') && gameActive && !isPaused) { player.jump(); e.preventDefault(); }
+        });
+        initWorld();
+    </script>
+</body>
+</html>eventDefault(); }
+        });
+        initWorld();
+    </script>
+</body>
+</html>
